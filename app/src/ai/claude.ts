@@ -15,6 +15,8 @@ const TagsSchema = z.object({
   description: z.string(),
   brand: z.string().nullable(),
   cut: z.string().nullable(),
+  size: z.string().nullable(),
+  material: z.string().nullable(),
   colors: z.array(z.string()),
   volume: z.number().int().min(1).max(5),
   length: z.number().int().min(1).max(5),
@@ -46,7 +48,7 @@ export class ClaudeProvider implements AIProvider {
     this.client = new Anthropic({ apiKey, baseURL, dangerouslyAllowBrowser: true });
   }
 
-  async tagGarment(photo: PhotoInput): Promise<GarmentTags> {
+  async tagGarment(photos: PhotoInput[]): Promise<GarmentTags> {
     const res = await this.client.messages.parse({
       model: this.model,
       max_tokens: 2000,
@@ -55,11 +57,15 @@ export class ClaudeProvider implements AIProvider {
         {
           role: 'user',
           content: [
-            { type: 'image', source: { type: 'base64', media_type: photo.mediaType, data: photo.base64 } },
+            ...photos.flatMap((p) => [
+              { type: 'text' as const, text: `Foto: ${p.kind}` },
+              { type: 'image' as const, source: { type: 'base64' as const, media_type: p.mediaType, data: p.base64 } },
+            ]),
             {
               type: 'text',
               text:
-                'Etiqueta esta prenda. Si ves la marca (logo, etiqueta, diseño reconocible) ponla; si no, null. ' +
+                'Son fotos de una sola prenda. Etiquétala. Si hay foto de etiqueta, de ahí saca marca, talla y material. ' +
+                'Si no ves la marca (logo, etiqueta, diseño reconocible), null. ' +
                 'volume: 1 muy ajustada a 5 muy holgada. length: 1 muy corta a 5 muy larga. fitNote: null (lo llena el usuario).',
             },
           ],

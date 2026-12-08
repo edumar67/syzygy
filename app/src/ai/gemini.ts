@@ -14,7 +14,7 @@ export class GeminiProvider implements AIProvider {
     private model: string,
   ) {}
 
-  async tagGarment(_photo: PhotoInput): Promise<GarmentTags> {
+  async tagGarment(_photos: PhotoInput[]): Promise<GarmentTags> {
     throw new Error('Gemini todavía no está conectado. Usa Claude o el modo de prueba.');
   }
 

@@ -16,13 +16,15 @@ import {
 import { ai, type PhotoInput } from '../ai';
 import { insertGarment } from '../db';
 import { persistPhoto } from '../storage/photos';
-import { CATEGORIES, type GarmentTags } from '../types';
+import { CATEGORIES, PHOTO_KINDS, type GarmentPhoto, type GarmentTags, type PhotoKind } from '../types';
 
 const EMPTY: GarmentTags = {
   category: 'arriba',
   description: '',
   brand: null,
   cut: null,
+  size: null,
+  material: null,
   colors: [],
   volume: 3,
   length: 3,
@@ -34,13 +36,33 @@ function toMediaType(mime?: string): PhotoInput['mediaType'] {
   return mime === 'image/png' || mime === 'image/webp' ? mime : 'image/jpeg';
 }
 
+const SLOT_LABEL: Record<PhotoKind, string> = {
+  frente: 'Frente (obligatoria)',
+  atras: 'Atrás (opcional)',
+  etiqueta: 'Etiqueta (opcional)',
+};
+
+interface PickedPhoto {
+  uri: string;
+  input: PhotoInput;
+}
+
 export default function AddGarmentScreen() {
   const db = useSQLiteContext();
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<Partial<Record<PhotoKind, PickedPhoto>>>({});
   const [tags, setTags] = useState<GarmentTags>(EMPTY);
+  const [analyzed, setAnalyzed] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  async function pick(source: 'camera' | 'library') {
+  function pick(kind: PhotoKind) {
+    Alert.alert(SLOT_LABEL[kind], undefined, [
+      { text: 'Tomar foto', onPress: () => pickFrom(kind, 'camera') },
+      { text: 'Elegir de galería', onPress: () => pickFrom(kind, 'library') },
+      { text: 'Cancelar', style: 'cancel' },
+    ]);
+  }
+
+  async function pickFrom(kind: PhotoKind, source: 'camera' | 'library') {
     const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, base64: true };
     if (source === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -50,25 +72,37 @@ export default function AddGarmentScreen() {
       source === 'camera'
         ? await ImagePicker.launchCameraAsync(opts)
         : await ImagePicker.launchImageLibraryAsync(opts);
-    if (res.canceled) return;
+    if (res.canceled || !res.assets[0].base64) return;
     const asset = res.assets[0];
-    setPhotoUri(asset.uri);
-    if (!asset.base64) return;
+    setPhotos((ps) => ({
+      ...ps,
+      [kind]: { uri: asset.uri, input: { kind, base64: asset.base64!, mediaType: toMediaType(asset.mimeType) } },
+    }));
+  }
+
+  async function analyze() {
+    const inputs = PHOTO_KINDS.flatMap((k) => (photos[k] ? [photos[k]!.input] : []));
     setBusy(true);
     try {
-      setTags(await ai.tagGarment({ base64: asset.base64, mediaType: toMediaType(asset.mimeType) }));
+      const proposed = await ai.tagGarment(inputs);
+      // Lo que tú ya escribiste (nota de fit, link) no se pisa.
+      setTags((t) => ({ ...proposed, fitNote: t.fitNote, productUrl: t.productUrl }));
     } catch (e) {
       Alert.alert('No se pudo etiquetar', e instanceof Error ? e.message : String(e));
     } finally {
+      setAnalyzed(true);
       setBusy(false);
     }
   }
 
   async function save() {
-    if (!photoUri) return;
     setBusy(true);
     try {
-      const stored = await persistPhoto(photoUri);
+      const stored: GarmentPhoto[] = [];
+      for (const k of PHOTO_KINDS) {
+        const ph = photos[k];
+        if (ph) stored.push({ kind: k, uri: await persistPhoto(ph.uri) });
+      }
       await insertGarment(db, stored, tags);
       router.back();
     } catch (e) {
@@ -82,22 +116,32 @@ export default function AddGarmentScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      {photoUri ? (
-        <Image source={{ uri: photoUri }} style={styles.photo} />
-      ) : (
-        <View style={styles.row}>
-          <Pressable style={styles.choice} onPress={() => pick('camera')}>
-            <Text>Tomar foto</Text>
+      <Text style={styles.tip}>
+        Prenda sola, extendida o colgada, fondo liso y buena luz. La foto de la etiqueta ayuda a leer marca, talla y
+        material.
+      </Text>
+      <View style={styles.slots}>
+        {PHOTO_KINDS.map((k) => (
+          <Pressable key={k} style={styles.slot} onPress={() => pick(k)}>
+            {photos[k] ? (
+              <Image source={{ uri: photos[k]!.uri }} style={styles.slotPhoto} />
+            ) : (
+              <Text style={styles.slotText}>+</Text>
+            )}
+            <Text style={styles.slotLabel}>{SLOT_LABEL[k]}</Text>
           </Pressable>
-          <Pressable style={styles.choice} onPress={() => pick('library')}>
-            <Text>Elegir de galería</Text>
-          </Pressable>
-        </View>
+        ))}
+      </View>
+
+      {photos.frente && (
+        <Pressable style={[styles.analyze, busy && { opacity: 0.5 }]} disabled={busy} onPress={analyze}>
+          <Text style={styles.analyzeText}>{analyzed ? 'Volver a analizar fotos' : 'Analizar fotos con IA'}</Text>
+        </Pressable>
       )}
 
       {busy && <ActivityIndicator style={{ margin: 12 }} />}
 
-      {photoUri && (
+      {photos.frente && analyzed && (
         <>
           <Text style={styles.label}>Tipo</Text>
           <View style={styles.row}>
@@ -115,6 +159,8 @@ export default function AddGarmentScreen() {
           <Field label="Descripción" value={tags.description} onChange={(v) => set('description', v)} />
           <Field label="Marca" value={tags.brand ?? ''} onChange={(v) => set('brand', textOrNull(v))} />
           <Field label="Corte (baggy, slim, boxy...)" value={tags.cut ?? ''} onChange={(v) => set('cut', textOrNull(v))} />
+          <Field label="Talla" value={tags.size ?? ''} onChange={(v) => set('size', textOrNull(v))} />
+          <Field label="Material" value={tags.material ?? ''} onChange={(v) => set('material', textOrNull(v))} />
           <Field
             label="Colores (separados por coma)"
             value={tags.colors.join(', ')}
@@ -173,9 +219,27 @@ function Scale(props: { label: string; value: number; onChange: (v: number) => v
 
 const styles = StyleSheet.create({
   container: { padding: 16, backgroundColor: '#fff' },
-  photo: { width: '100%', aspectRatio: 3 / 4, borderRadius: 12, backgroundColor: '#eee' },
+  tip: { color: '#666', marginBottom: 12 },
+  slots: { flexDirection: 'row', gap: 8 },
+  slot: { flex: 1, alignItems: 'center' },
+  slotPhoto: { width: '100%', aspectRatio: 3 / 4, borderRadius: 8, backgroundColor: '#eee' },
+  slotText: {
+    width: '100%',
+    aspectRatio: 3 / 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderStyle: 'dashed',
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    lineHeight: 120,
+    fontSize: 28,
+    color: '#999',
+  },
+  slotLabel: { marginTop: 4, fontSize: 11, color: '#666', textAlign: 'center' },
+  analyze: { marginTop: 16, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#111', alignItems: 'center' },
+  analyzeText: { fontWeight: '600' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { flex: 1, padding: 24, borderRadius: 12, borderWidth: 1, borderColor: '#ccc', alignItems: 'center' },
   label: { marginTop: 16, marginBottom: 6, fontWeight: '600' },
   input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10 },
   chip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: '#ccc' },

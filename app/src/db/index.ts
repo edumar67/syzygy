@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import type { Feedback, Garment, GarmentTags, OutfitSuggestion } from '../types';
+import type { Feedback, Garment, GarmentPhoto, GarmentTags, OutfitSuggestion } from '../types';
 
 export const DB_NAME = 'syzygy.db';
 
@@ -20,6 +20,8 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       description TEXT NOT NULL DEFAULT '',
       brand TEXT,
       cut TEXT,
+      size TEXT,
+      material TEXT,
       colors TEXT NOT NULL DEFAULT '[]',
       volume INTEGER NOT NULL DEFAULT 3 CHECK (volume BETWEEN 1 AND 5),
       length INTEGER NOT NULL DEFAULT 3 CHECK (length BETWEEN 1 AND 5),
@@ -28,6 +30,12 @@ export async function migrate(db: SQLiteDatabase): Promise<void> {
       times_worn INTEGER NOT NULL DEFAULT 0,
       last_worn_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS garment_photos (
+      garment_id INTEGER NOT NULL REFERENCES garments(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('frente', 'atras', 'etiqueta')),
+      uri TEXT NOT NULL,
+      PRIMARY KEY (garment_id, kind)
     );
     CREATE TABLE IF NOT EXISTS outfits (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,6 +60,8 @@ interface GarmentRow {
   description: string;
   brand: string | null;
   cut: string | null;
+  size: string | null;
+  material: string | null;
   colors: string;
   volume: number;
   length: number;
@@ -62,14 +72,17 @@ interface GarmentRow {
   created_at: string;
 }
 
-function toGarment(r: GarmentRow): Garment {
+function toGarment(r: GarmentRow, photos: GarmentPhoto[]): Garment {
   return {
     id: r.id,
     photoUri: r.photo_uri,
+    photos,
     category: r.category,
     description: r.description,
     brand: r.brand,
     cut: r.cut,
+    size: r.size,
+    material: r.material,
     colors: JSON.parse(r.colors) as string[],
     volume: r.volume,
     length: r.length,
@@ -83,34 +96,59 @@ function toGarment(r: GarmentRow): Garment {
 
 export async function listGarments(db: SQLiteDatabase): Promise<Garment[]> {
   const rows = await db.getAllAsync<GarmentRow>('SELECT * FROM garments ORDER BY created_at DESC');
-  return rows.map(toGarment);
+  const photos = await db.getAllAsync<GarmentPhoto & { garment_id: number }>(
+    'SELECT garment_id, kind, uri FROM garment_photos',
+  );
+  const byGarment = new Map<number, GarmentPhoto[]>();
+  for (const p of photos) {
+    const list = byGarment.get(p.garment_id) ?? [];
+    list.push({ kind: p.kind, uri: p.uri });
+    byGarment.set(p.garment_id, list);
+  }
+  return rows.map((r) => toGarment(r, byGarment.get(r.id) ?? []));
 }
 
 export async function getGarment(db: SQLiteDatabase, id: number): Promise<Garment | null> {
   const row = await db.getFirstAsync<GarmentRow>('SELECT * FROM garments WHERE id = ?', id);
-  return row ? toGarment(row) : null;
+  if (!row) return null;
+  const photos = await db.getAllAsync<GarmentPhoto>(
+    'SELECT kind, uri FROM garment_photos WHERE garment_id = ?',
+    id,
+  );
+  return toGarment(row, photos);
 }
 
 export async function insertGarment(
   db: SQLiteDatabase,
-  photoUri: string,
+  photos: GarmentPhoto[],
   t: GarmentTags,
 ): Promise<number> {
+  const front = photos.find((p) => p.kind === 'frente');
+  if (!front) throw new Error('Falta la foto de frente.');
+  let garmentId = 0;
+  await db.withTransactionAsync(async () => {
   const res = await db.runAsync(
-    `INSERT INTO garments (photo_uri, category, description, brand, cut, colors, volume, length, fit_note, product_url)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    photoUri,
+    `INSERT INTO garments (photo_uri, category, description, brand, cut, size, material, colors, volume, length, fit_note, product_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    front.uri,
     t.category,
     t.description,
     t.brand,
     t.cut,
+    t.size,
+    t.material,
     JSON.stringify(t.colors),
     t.volume,
     t.length,
     t.fitNote,
     t.productUrl,
   );
-  return res.lastInsertRowId;
+  garmentId = res.lastInsertRowId;
+  for (const p of photos) {
+    await db.runAsync('INSERT INTO garment_photos (garment_id, kind, uri) VALUES (?, ?, ?)', garmentId, p.kind, p.uri);
+  }
+  });
+  return garmentId;
 }
 
 /** Guarda un outfit sugerido y devuelve su id, para luego darle 👍/👎. */

@@ -1,6 +1,7 @@
-import type { Garment, GarmentTags, OutfitSuggestion } from '../types';
+import type { Garment, GarmentTags, OutfitSuggestion, PhotoKind } from '../types';
 
 export interface PhotoInput {
+  kind: PhotoKind;
   base64: string;
   mediaType: 'image/jpeg' | 'image/png' | 'image/webp';
 }
@@ -11,8 +12,8 @@ export interface PhotoInput {
  */
 export interface AIProvider {
   readonly name: string;
-  /** Mira la foto de una prenda y propone sus etiquetas. */
-  tagGarment(photo: PhotoInput): Promise<GarmentTags>;
+  /** Mira las fotos de una prenda (frente, y si hay, atrás y etiqueta) y propone sus etiquetas. */
+  tagGarment(photos: PhotoInput[]): Promise<GarmentTags>;
   /** Arma `count` outfits con la protagonista y prendas del closet. */
   suggestOutfits(protagonist: Garment, closet: Garment[], count: number): Promise<OutfitSuggestion[]>;
 }
@@ -31,6 +32,8 @@ export function closetToText(closet: Garment[]): string {
         g.description,
         g.brand && `marca: ${g.brand}`,
         g.cut && `corte: ${g.cut}`,
+        g.size && `talla: ${g.size}`,
+        g.material && `material: ${g.material}`,
         g.colors.length > 0 && `colores: ${g.colors.join(', ')}`,
         `volumen ${g.volume}/5`,
         `largo ${g.length}/5`,

@@ -4,7 +4,7 @@ App de iPhone para digitalizar tu closet y pedir outfits con una prenda protagon
 
 ## Qué hace v1
 
-- Subir una prenda con foto. La IA propone tipo, descripción, marca, corte, colores, volumen (1–5) y largo (1–5); tú corriges y agregas tu nota de fit y, si quieres, el link de la prenda.
+- Subir una prenda con foto de frente (obligatoria) y, si quieres, de atrás y de la etiqueta. La IA propone tipo, descripción, marca, corte, talla, material, colores, volumen (1–5) y largo (1–5); tú corriges y agregas tu nota de fit y, si quieres, el link de la prenda.
 - Tocar una prenda para usarla de protagonista y recibir 3 outfits hechos solo con tu closet.
 - Calificar cada outfit con 👍 o 👎.
 

@@ -5,12 +5,14 @@ import type { AIProvider, PhotoInput } from './provider';
 export class MockProvider implements AIProvider {
   readonly name = 'Prueba (sin IA)';
 
-  async tagGarment(_photo: PhotoInput): Promise<GarmentTags> {
+  async tagGarment(_photos: PhotoInput[]): Promise<GarmentTags> {
     return {
       category: 'arriba',
       description: '',
       brand: null,
       cut: null,
+      size: null,
+      material: null,
       colors: [],
       volume: 3,
       length: 3,
