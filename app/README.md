@@ -20,6 +20,26 @@ npx expo start
 
 Escanea el QR con la cámara del iPhone y se abre en **Expo Go** (app gratis de la App Store). No hace falta Xcode ni cuenta de desarrollador.
 
+## Tests
+
+```bash
+npm test          # jest, como pytest: corre src/__tests__/*.test.ts
+npm run typecheck # tsc revisa los tipos, parecido a mypy
+```
+
+Los tests cubren la lógica que no depende del iPhone: cómo se describe el closet para la IA, que la IA no pueda meter prendas que no existen y que el modo de prueba prefiera lo menos usado.
+
+## Si vienes de Python
+
+| Python | Aquí |
+| --- | --- |
+| `pip` + `requirements.txt` | `npm` + `package.json` |
+| `pytest` | `jest` (`describe`/`it`/`expect`) |
+| `mypy` / type hints | TypeScript (`tsc`) |
+| Pydantic | `zod` (valida lo que regresa la IA) |
+| `sqlite3` | `expo-sqlite` |
+| Rutas de FastAPI | Archivos en `src/app/`: cada archivo es una pantalla |
+
 ## IA
 
 Sin configurar nada usa el modo de prueba (sin IA). Para usar Claude, crea `app/.env.local`:
